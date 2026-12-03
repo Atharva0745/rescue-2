@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"rescue-ea/traffic-generator/internal/config"
 )
 
 func TestAwaitDeferredPollsUntilFinalOutcome(t *testing.T) {
@@ -48,5 +50,18 @@ func TestAwaitDeferredRejectsCrossOriginStatusURL(t *testing.T) {
 	_, err := awaitDeferred(context.Background(), &http.Client{}, "http://127.0.0.1:8080/v1/requests", initial)
 	if err == nil {
 		t.Fatal("cross-origin status URL was accepted")
+	}
+}
+
+func TestValidateIdentityOptionsForAttackerPatterns(t *testing.T) {
+	c := config.Config{MaliciousSourcePattern: "few_identities"}
+	if err := validateIdentityOptions(c, false, config.MaxIdentityTokensPerGroup); err == nil {
+		t.Fatal("attacker source pattern accepted without server-issued identities")
+	}
+	if err := validateIdentityOptions(c, true, config.MaxIdentityTokensPerGroup-1); err == nil {
+		t.Fatal("attacker source pattern accepted an undersized identity partition")
+	}
+	if err := validateIdentityOptions(c, true, config.MaxIdentityTokensPerGroup); err != nil {
+		t.Fatalf("valid identity options rejected: %v", err)
 	}
 }

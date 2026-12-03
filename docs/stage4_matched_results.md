@@ -109,8 +109,9 @@ The configs and per-run traffic, ledger, gateway logs, and host probes are in
 contains the measured means, utilization, success, and latency values. These are
 capacity-only configs: the generator still labels malicious work as
 `request_rescue`. E0/E1 FIFO calibration is unaffected, but this method is not a
-valid E3 attack workload; configurable malicious methods and repeated-source
-behavior remain prerequisites for the matched S4/S5 policy experiments.
+valid E3 attack workload. Configurable methods and source patterns have since been
+added to the generator and S4/S5 configs; those configs still need matched E1/E2/E3
+policy experiments.
 
 For matched source identities, all profiles issued 20 server tokens per group and
 used the same seeded group-selection sequence. The gateway and identity registry
@@ -129,7 +130,14 @@ with HTTP 200 under each profile. Its manifests, traffic logs, and ledgers are i
 Code was tested from base HEAD `5e8ca9f838ab3bef11219a0671dbd4dbfc9ddf08` with
 uncommitted Stage 4 changes. The run manifests record the working-tree state and
 source fingerprint `d8110fbfaae0031c50aa9fb568fff0e515906c531d1968bf6f1247c85420cb79`;
-each run also records a configuration hash.
+each run also records a configuration hash. The dirty tree was later archived at
+commit `4a1305e02a028e4f381b8290730a2d3d73e5ed48` on branch `stage4-tested-baseline`
+and tag `stage4-matched-capacity-baseline`. This commit was created after the runs;
+the manifests' original `git_head` and dirty-tree fields remain the contemporaneous
+run metadata. The fingerprint-generation procedure was not preserved, so the recorded
+fingerprint has not been independently reproduced. Do not backfill the later commit
+into these historical rows. Every future `summary.csv` row must include the full
+`source_commit` captured from `git rev-parse HEAD` when that run starts.
 
 ## Results
 
@@ -211,8 +219,9 @@ for each run and the eligible group rates.
 
 ## Coverage still required
 
-Only S1–S3 scenario configurations exist. Stage 3 still needs S4–S5; Stage 4's plan
-requires S1–S10, including S6/S10 for its reserve-success exit criterion. Stage 11
+S1–S5 scenario configurations now exist. Generator options for attack methods and
+source patterns are implemented, but S4/S5 matched evaluation and Stage 4 S6–S10
+scenarios are still pending, including S6/S10 for its reserve-success exit criterion. Stage 11
 also requires at least 10 independent seeds per configuration. Extend run duration
 or balance source-group assignment so D3's 20-per-group minimum can be evaluated at
 or below 1.0×, and add a repeated-source workload that actually reaches E2 limits.

@@ -1,0 +1,25 @@
+{
+  "scenario_id": "S4",
+  "run_id": "S4-seed-4004",
+  "seed": 4004,
+  "target_url": "http://127.0.0.1:8080/v1/requests",
+  "max_request_rate": 10,
+  "duration_seconds": 20,
+  "mix_normal_percent": 60,
+  "mix_emergency_percent": 0,
+  "mix_malicious_percent": 40,
+  "cost_normal_min_ms": 10,
+  "cost_normal_max_ms": 40,
+  "cost_emergency_ms": 50,
+  "cost_malicious_ms": 200,
+  "malicious_behavior": "method_mix",
+  "malicious_method_mix": [
+    {"method": "update_request", "weight": 1},
+    {"method": "report_location", "weight": 1}
+  ],
+  "malicious_source_pattern": "few_identities",
+  "malicious_identity_count": 4,
+  "request_timeout_seconds": 15,
+  "safety_max_request_rate": 20,
+  "safety_max_duration_seconds": 300
+}

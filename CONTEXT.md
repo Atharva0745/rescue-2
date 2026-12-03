@@ -29,8 +29,8 @@ protecting first-contact users and reducing ghost work.
 
 ## Current Status
 
-- Status: Stages 1–6 are implemented. The matched E1/E2/E3 matrix is complete for available S1–S3 scenarios; S4/S5 have E0-equivalent capacity calibration only, while full Stage 3/4 scenario coverage, Stage 5 exit measurements, and PostgreSQL runtime validation remain pending.
-- Current focus: Add policy-observable S4/S5 attack behavior and extend matched evaluation to satisfy the frozen fairness sample threshold and Stage 3/4 exit criteria.
+- Status: Stages 1–6 are implemented. The matched E1/E2/E3 matrix is complete for S1–S3; S4/S5 attack configs now exist with E0-equivalent capacity calibration, but matched E1/E2/E3 runs, Stage 4 S6–S10 coverage, Stage 5 exit measurements, and PostgreSQL runtime validation remain pending.
+- Current focus: Run small safety-bounded S4/S5 pilots with repeated-source traffic, then extend matched evaluation and define S6–S10 without changing frozen policy decisions.
 - MVP target: End of Stage 6 (E0, E1, E2, E3, and E6/no-ML).
 - Expected stack: Go gateway, Python/FastAPI ML service, PostgreSQL, Prometheus, React.
 
@@ -61,7 +61,7 @@ with full scenario coverage still pending.
 - A7: Initial experiments run on one machine with a fixed worker pool.
 - A8: The server can detect client cancellation.
 - A9: Success means completed within the deadline.
-- A10: S4/S5 capacity calibration reuses S3's 10–40 ms normal and 200 ms malicious cost model; this is provisional until the full attack scenario configs are fixed.
+- A10: S4/S5 configs adopt S3's 10–40 ms normal and 200 ms malicious cost model; the workload-specific 1.0× points remain provisional pending independent capacity repeats.
 
 ## Safety Constraints
 
@@ -78,9 +78,11 @@ with full scenario coverage still pending.
 - Docker is unavailable in WSL; Docker resource enforcement is not verified.
 - cgroup v2 is mounted but no readable CPU/memory quota files were found. WSL exposes 2 virtual CPUs and about 2.8 GiB RAM; CPU saturation was deliberately verified, memory exhaustion was not.
 - The previous 40 requests/s capacity reference was invalid: benchmark request IDs repeated across rate levels and gateway idempotency reused outcomes. Corrected measurements establish 10 requests/s at one worker; old output files remain for audit only.
-- The 45-run matched E1/E2/E3 matrix is recorded for available S1–S3 scenarios only. S4–S5 have capacity-only configs and E0-equivalent measurements, but their full E1/E2 evaluation is missing; S4–S10 (including S6/S10) remain missing for Stage 4. The E2 source/group limits were not activated by the earlier S1–S3 identity distribution.
+- The 45-run matched E1/E2/E3 matrix is recorded for S1–S3 only. S4/S5 now have attack configs and E0-equivalent measurements, but matched evaluation is missing; S6–S10 (including S6/S10 reserve criteria) remain missing. E2 source/group limits were not activated by the earlier S1–S3 identity distribution.
 - S3 does not test E3 attack handling: its malicious-labeled traffic uses `request_rescue` and is eligible under D2. E3's eight S3 timeouts were deferred first-contact requests, not evidence of attack-detection weakness. Future attacker scenarios must use policy-observable cost, method, source, or identity behavior; keep an adaptive rescue mimic separate.
-- The generator currently maps every malicious label to `request_rescue`. Add scenario-configurable method/source behavior before S4–S10 so attacks can stress observable policy signals without changing frozen D2 or silently changing S1–S3.
+- The legacy generator mapping remains the default so recorded S1–S3 sequences are unchanged. Optional weighted non-rescue method mixes, repeated-source identities, one-request-per-identity pools, and a distinct rescue-mimic label are implemented. S4/S5 configs use the method mix and repeated-source mode; they have not yet been run against E1/E2/E3.
+- The recorded source fingerprint `d8110fbfaae0031c50aa9fb568fff0e515906c531d1968bf6f1247c85420cb79` is present in all 45 manifests, but its generation recipe was not preserved and could not be independently reproduced. The tested dirty tree is archived after the runs at commit `4a1305e02a028e4f381b8290730a2d3d73e5ed48`, branch `stage4-tested-baseline`, tag `stage4-matched-capacity-baseline`; do not attribute that later commit to the runs' original HEAD.
+- Future `summary.csv` rows must include `source_commit` from `git rev-parse HEAD` at run start. Do not retroactively alter historical rows to claim the later archival commit.
 - The frozen D3 fairness gap is not estimable at or below 1.0× in the 10-second runs: no source group reached 20 first-contact emergency requests. Extend the run or balance group arrivals without changing the frozen threshold.
 - Stage 5 long-run leak test, independent OS accounting comparison, and S7 comparison remain pending.
 ## Work Completed
@@ -124,6 +126,8 @@ with full scenario coverage still pending.
 - Verified JSONL event/decision metrics and CSV export in WSL; verified requests continue while PostgreSQL is unreachable.
 - Ran the matched E1/E2/E3 matrix: 45 runs, 4,500 offered requests, 4,486 HTTP 200 and 14 S3 malicious-labeled HTTP 504 outcomes. All request-count checks passed; all 45 independent probes had zero failures. See `docs/stage4_matched_results.md` and `experiments/results/stage4-matched/`.
 - Calibrated S4/S5 E0-equivalent capacity in WSL using 15 bounded FIFO runs and independent probes (1,900 requests). The calibration-only mixes reuse S3's 10–40 ms normal and 200 ms malicious costs. Provisional p95-knee points near the 500 ms malicious deadline are 7 req/s for S4 and 8 req/s for S5; the knee is near 8–9 req/s, and S4 is seed-sensitive at 8. This is a capacity proxy, not the frozen legitimate-only success target. All normal requests completed, all 504s were malicious-labeled, and all host probes had zero failures. Details and raw files: `docs/stage4_matched_results.md` and `experiments/results/stage4-capacity-calibration/`.
+- Preserved the tested Stage 4 tree before attacker-generator changes: branch `stage4-tested-baseline`, commit `4a1305e02a028e4f381b8290730a2d3d73e5ed48`, annotated tag `stage4-matched-capacity-baseline`. WSL `go test ./...` and `go vet ./...` passed before the commit.
+- Added opt-in attacker method/source profiles: weighted non-rescue methods, few repeated identities, distributed one-request identities, and a separately labelled S9 rescue mimic. Patterned identities use server-issued tokens partitioned away from legitimate traffic. Focused WSL tests pass, including seeded S1–S3 sequence compatibility; full S4–S10 scenario runs remain pending.
 
 ## Measured Stage 1 Baseline
 
@@ -140,13 +144,14 @@ with full scenario coverage still pending.
 - Current S2/S3 matrices completed 10-second runs at each 0.5×–1.5× load level (5, 8, 10, 12, 15 requests/s), all HTTP 200; probes reported zero failures and generator CPU stayed below 1.3%.
 - Matched E1/E2/E3 S1–S3 matrix: 45/45 runs passed request-count checks; host probe failures 0, maximum probe p95 4.387 ms, maximum sampled host CPU 75%, and maximum generator CPU 1.6%. E2 source/group limit reason codes did not occur. E3 recorded 31 reserve-pressure deferrals; one expired without execution.
 - S4/S5 E0-equivalent capacity sweep: 15 runs, 1,900 requests, no generator safety aborts, zero probe failures, maximum probe CPU 70%, and maximum probe health-latency p95 7.324 ms. Baseline-normalized rates 10/12/15 req/s imply expected offered utilization of 0.95/1.14/1.425 workers for S4 and 1.125/1.35/1.688 workers for S5. Of those planned baseline levels, 10 and 12 req/s were directly swept; 15 req/s utilization is calculated from the fixed mix, not measured because the deadline knee was already reached at 9 req/s.
+- Added Stage 3 S4/S5 configs with the calibrated cost mixes, a 50/50 mix of `update_request` and `report_location` for malicious work, and four repeated malicious identities. Go config tests load both files successfully; no end-to-end attack pilot has run yet.
 - One initial ramp ran after the gateway timed out and one initial S3 full-duration run overlapped gateway shutdown. Both are explicitly excluded in `docs/stage1_2_verification.md`.
 
 ## Next Action
 
 Remaining work:
 
-1. Add configurable malicious-method/source behavior to the generator, preserving S1–S3; then define full S4–S5 configs for Stage 3 and S4–S10 for Stage 4. Keep 10/12/15 requests/s as the baseline-normalized rates, report the measured cost-based utilization beside them, include repeated-source pressure, and refine the provisional 7/8 req/s S4/S5 p95-knee points with independent seeds before using them as scenario-specific 1.0× levels. Make attack behavior observable to the policy, with S9 as the explicit adaptive mimic. Rerun with enough duration/group arrivals for D3.
+1. Run safety-bounded S4/S5 pilots and then matched E1/E2/E3 experiments. Keep 10/12/15 requests/s as baseline-normalized rates, report measured cost-based utilization beside them, include repeated-source pressure, and refine provisional 7/8 req/s S4/S5 p95-knee points with independent seeds before using them as scenario-specific 1.0× levels. Define S6–S10 using the new controls, with S9 as the explicit adaptive mimic. Rerun with enough duration/group arrivals for D3 and record `source_commit` in each new summary row.
 2. Exercise E2 source/group limits with a repeated-source workload and complete the Stage 4 S6/S10 reserve criteria.
 3. Complete Stage 5 long-run leak, OS accounting comparison, and S7 tests.
 4. Validate Docker resource enforcement and PostgreSQL persistence when Docker is available.

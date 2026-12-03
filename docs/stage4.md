@@ -41,6 +41,38 @@ Only a validated `request_rescue` method is emergency-eligible. `X-Emergency` is
 cannot grant eligibility. A first-contact emergency request claims a bounded reserve slot;
 if no slot is available, the request is deferred instead of being immediately rejected.
 
+## Scenario-configurable attacker behavior
+
+The S1–S3 configs omit the attacker options and keep their legacy seeded request sequence,
+including the `MALICIOUS` label using `request_rescue`. New scenarios can select
+`malicious_behavior: "method_mix"` and provide weighted non-rescue methods:
+
+```json
+{
+  "malicious_behavior": "method_mix",
+  "malicious_method_mix": [
+    {"method": "update_request", "weight": 3},
+    {"method": "report_location", "weight": 1}
+  ]
+}
+```
+
+Weights are relative. Each selected method still uses `cost_malicious_ms` and the malicious
+deadline, so experiments can vary policy-visible methods without changing the configured
+work cost. `request_rescue` is deliberately excluded from method mixes. S9 uses the separate
+`malicious_behavior: "rescue_mimic"` option and is logged as
+`MALICIOUS_RESCUE_MIMIC`; under frozen D2 it remains emergency-eligible and is not an attack
+detection test.
+
+Malicious sources can use `malicious_source_pattern: "few_identities"` with
+`malicious_identity_count` from 1–10, all in group 1, for concentrated repeated-source
+pressure. `"one_request_per_identity"` accepts a count from 8–80 and distributes one-shot
+identities round-robin across all eight groups. Both patterns require `--issue-identities`
+and the full 20 server-issued tokens per group. Attacker tokens are partitioned away from
+tokens assigned to legitimate traffic. The one-shot pattern uses each attacker token once
+and fails explicitly when its configured pool is exhausted; size the pool for the planned
+malicious request count.
+
 ## Lanes, Isolation, and Deferral
 
 - Reserve requests use a bounded high-priority lane and remain subject to the per-group cap.
@@ -65,6 +97,9 @@ The WSL HTTP integration verified issuance quotas, rejection of unissued/group-m
 tokens, header-only emergency spoof rejection, reserve-pressure deferral and promotion,
 status polling, idempotent final outcomes, and deferred expiry. Go tests cover bounded shared
 priority lanes, lane ordering, issuance/first-contact behavior, and deferral promotion/expiry.
+A separate workload-generator test suite verifies weighted non-rescue methods, the S9 mimic
+label, repeated-source token partitioning, one-shot identity exhaustion, and unchanged legacy
+S1–S3 seeded outputs.
 A short E3 S2 pilot deliberately used 400 ms rescue work at 5 requests/s for one second;
 all 5 requests completed with final HTTP 200, and the ledger confirmed deferral and promotion.
 An isolated E3 HTTP test filled the worker and queue, observed `COST_PRESSURE`, and verified

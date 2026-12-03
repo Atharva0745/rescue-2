@@ -59,6 +59,9 @@ func main() {
 	if err := c.Validate(); err != nil {
 		log.Fatal(err)
 	}
+	if err := validateIdentityOptions(c, *issueIdentities, *identityTokensPerGroup); err != nil {
+		log.Fatal(err)
+	}
 
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -77,15 +80,14 @@ func main() {
 	lastSent := time.Time{}
 	client := &http.Client{Timeout: time.Duration(c.RequestTimeoutS) * time.Second}
 	if *issueIdentities {
-		if *identityTokensPerGroup < 1 || *identityTokensPerGroup > 20 {
-			log.Fatal("identity token pool size must be between 1 and 20")
-		}
 		tokens, err := issueIdentityTokens(c.TargetURL, *identityTokensPerGroup, client)
 		if err != nil {
 			log.Fatalf("could not obtain E3 identity tokens: %v", err)
 		}
-		generator.SetIdentityTokens(tokens)
-		log.Printf("obtained %d server-issued identity tokens for each of 8 source groups", *identityTokensPerGroup)
+		if err := generator.SetIdentityTokens(tokens); err != nil {
+			log.Fatalf("could not configure identity token pools: %v", err)
+		}
+		log.Printf("obtained %d server-issued identity tokens for each of %d source groups", *identityTokensPerGroup, config.IdentitySourceGroupCount)
 	}
 	start := time.Now()
 	interval := time.Second / time.Duration(c.Rate)
@@ -135,7 +137,13 @@ runLoop:
 				cancelRun()
 				break runLoop
 			}
-			request := generator.NextRequest(lastSent)
+			request, err := generator.NextRequest(lastSent)
+			if err != nil {
+				<-inFlight
+				abortReason = fmt.Errorf("workload generation failed: %w", err)
+				cancelRun()
+				break runLoop
+			}
 			lastSent = time.Now()
 			body, err := json.Marshal(map[string]any{
 				"request_id":  request.RequestID,
@@ -214,6 +222,22 @@ runLoop:
 	fmt.Println("scenario completed")
 }
 
+func validateIdentityOptions(c config.Config, issueIdentities bool, tokensPerGroup int) error {
+	if issueIdentities && (tokensPerGroup < 1 || tokensPerGroup > config.MaxIdentityTokensPerGroup) {
+		return fmt.Errorf("identity token pool size must be between 1 and %d", config.MaxIdentityTokensPerGroup)
+	}
+	if c.MaliciousSourcePattern == "" {
+		return nil
+	}
+	if !issueIdentities {
+		return fmt.Errorf("malicious source patterns require -issue-identities")
+	}
+	if tokensPerGroup != config.MaxIdentityTokensPerGroup {
+		return fmt.Errorf("malicious source patterns require -identity-tokens-per-group=%d", config.MaxIdentityTokensPerGroup)
+	}
+	return nil
+}
+
 func awaitDeferred(ctx context.Context, client *http.Client, targetURL string, initial *http.Response) (int, error) {
 	body, err := io.ReadAll(io.LimitReader(initial.Body, 64*1024))
 	initial.Body.Close()
@@ -283,8 +307,8 @@ func issueIdentityTokens(targetURL string, perGroup int, client *http.Client) (m
 	target.Path = strings.TrimSuffix(requestPath, "/v1/requests") + "/v1/identities"
 	target.RawQuery = ""
 
-	tokens := make(map[string][]string, 8)
-	for groupNumber := 1; groupNumber <= 8; groupNumber++ {
+	tokens := make(map[string][]string, config.IdentitySourceGroupCount)
+	for groupNumber := 1; groupNumber <= config.IdentitySourceGroupCount; groupNumber++ {
 		group := fmt.Sprintf("group-%06d", groupNumber)
 		for i := 0; i < perGroup; i++ {
 			payload, err := json.Marshal(map[string]string{"source_group": group})

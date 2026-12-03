@@ -135,7 +135,7 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 
 ## Stage 3 — Deterministic protection layer
 
-**Status: IMPLEMENTED — S1–S3 matched results recorded; S4–S5 E0-equivalent capacity calibrated, E1/E2 evaluation pending**
+**Status: IMPLEMENTED — S1–S3 matched results recorded; S4–S5 attack configs added, matched E1/E2 evaluation pending**
 
 **Goal:** Basic protection with no ML (configurations E1 and E2).
 
@@ -168,9 +168,9 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 - Unit tests cover valid/invalid intake, global/source/group limits, sliding-window expiry, and idempotency.
 - HTTP checks verified valid requests, invalid methods, source limiting, and duplicate outcomes.
 - The matched matrix includes 30 E1/E2 runs on available S1–S3 scenarios at 5/8/10/12/15
-  requests/s, with one seed per scenario. Full S4–S5 scenario configurations are absent, and the
-  current 20-token-per-group workload did not activate E2 rate limits; Stage 3 exit criteria
-  are not yet met.
+  requests/s, with one seed per scenario. Those configs did not activate E2 rate limits.
+  S4/S5 attack configs now exist but their matched E1/E2 runs remain pending; Stage 3 exit
+  criteria are not yet met.
 - Added calibration-only S4/S5 configs using the architecture's 60/40 and 50/50 mixes with
   S3's 10–40 ms normal and 200 ms malicious cost model. WSL E0-equivalent FIFO measurements
   used one worker, queue 64, disabled source/group limits, bounded rates, and independent
@@ -179,8 +179,10 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 - The provisional E0 p95-knee points near the 500 ms malicious deadline are 7 req/s for S4
   and 8 req/s for S5; the transition is near 8–9 req/s and S4 is seed-sensitive at 8. This
   is a workload-capacity proxy, not the frozen legitimate-only success target. These points
-  do not replace the planned 10/12/15 baseline-normalized matched E1/E2 runs. Full S4/S5
-  attack configs and E1/E2 evaluation remain pending.
+  do not replace the planned 10/12/15 baseline-normalized matched E1/E2 runs.
+- `traffic-generator/scenarios/s4.json` and `s5.json` now adopt the calibration cost mixes,
+  weighted non-rescue methods, and four repeated malicious identities. They are config-checked
+  but not yet used in E1/E2 runs.
 
 ---
 
@@ -198,12 +200,12 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 5. Implement the **isolation pool** (small, low priority) and bounded deferral queue with expiry.
 6. Implement cost-aware behaviour under pressure using default per-method costs (replaced by ML in Stage 9).
 7. Implement the **conservative fallback policy** (this is also what runs when ML is down later).
-8. Run E3 against S1–S10. Before these runs, make malicious-method and source-pattern mixes
-   configurable in the generator while preserving D2 and existing S1–S3 outputs.
-   Attack scenarios must exercise observable policy signals (for example expensive
-   non-rescue methods, repeated sources, or mass identity creation). Keep S9's
-   `request_rescue` adaptive mimic distinct and report it as indistinguishable under
-   frozen D2, not as a test of attack detection.
+8. Run E3 against S1–S10. The generator now supports configurable malicious-method and
+   source-pattern mixes while preserving D2 and existing S1–S3 seeded outputs. Attack
+   scenarios must exercise observable policy signals (for example expensive non-rescue
+   methods, repeated sources, or mass identity creation). Keep S9's `request_rescue` adaptive
+   mimic distinct and report it as indistinguishable under frozen D2, not as a test of attack
+   detection.
 
 **Deliverables:** E3 gateway, policy specification with all rules and thresholds.
 
@@ -224,6 +226,8 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 - `gateway/internal/admission/controller.go` implements the deterministic pure decision function and a bounded deferral queue with promotion and expiry callbacks.
 - `gateway/cmd/rescue-gateway/main.go` adds server-side token issuance, method-only emergency eligibility, reserve/isolation lanes, and the 202/status-poll lifecycle.
 - `traffic-generator/cmd/traffic-generator/main.go` can obtain and reuse issued tokens, sends source-group headers, and polls deferred requests to final outcomes.
+- The generator accepts weighted non-rescue malicious methods, repeated-source and one-request-per-identity patterns, and a separately labelled `MALICIOUS_RESCUE_MIMIC` behavior for S9. Attacker identities use server-issued tokens partitioned from legitimate token pools; source-pattern configs require 20 tokens per group and stop rather than reusing an exhausted one-shot pool.
+- Focused generator tests cover method selection, source separation, one-shot exhaustion, and the unchanged legacy seeded sequence for S1–S3. No new S4–S10 scenarios have been run yet.
 - `docs/stage4.md` records the identity, emergency, reserve, and policy rules.
 - Focused WSL tests pass for token issuance and validation, idempotent pending/final results, lane priority/bounds, and deferral promotion/expiry.
 - `go test ./...`, `go test -race ./...`, and `go vet ./...` pass in WSL; the race-enabled deferral/poll pilot reported no data races.
@@ -233,12 +237,16 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 - The 45-run matched E1/E2/E3 matrix covered available S1–S3 scenarios at 5/8/10/12/15
   requests/s. All runs passed request-count and host-probe checks; 14 S3 malicious-labeled
   requests returned 504. See `docs/stage4_matched_results.md` and the archived run data.
+- The tested dirty tree and its results are archived after those runs at commit
+  `4a1305e02a028e4f381b8290730a2d3d73e5ed48`, branch `stage4-tested-baseline`, and tag
+  `stage4-matched-capacity-baseline`. Keep the original run manifests as the contemporaneous
+  metadata; every future `summary.csv` row must capture `source_commit` at run start.
 - S3's malicious-labeled requests use `request_rescue`, so D2 marks them emergency-eligible.
   The E3 timeouts were deferred first-contact emergency requests; this S3 workload is not
-  evidence for or against E3 attack handling or RQ2/RQ5. The generator currently assigns
-  `request_rescue` to every malicious label; configurable method/source patterns are needed
-  before S4–S10 can make a meaningful attack evaluation.
-- The planned S4–S10 scenarios are absent. S6/S10 reserve-success criteria and the full
+  evidence for or against E3 attack handling or RQ2/RQ5. The recorded S1–S3 runs used the
+  legacy `request_rescue` mapping; the new configurable patterns have not yet been used in
+  S4–S10 runs.
+- S6–S10 scenarios are still absent. S6/S10 reserve-success criteria and the full
   Stage 4 evaluation remain pending; D3 is not estimable at or below 1.0× in these 10-second
   runs.
 
