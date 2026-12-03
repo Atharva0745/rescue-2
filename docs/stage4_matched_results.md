@@ -113,6 +113,39 @@ valid E3 attack workload. Configurable methods and source patterns have since be
 added to the generator and S4/S5 configs; those configs still need matched E1/E2/E3
 policy experiments.
 
+### S5 attack-generator pilot
+
+Before full evaluation, one 20-second pilot was run for each of E1, E2, and E3 at
+12 requests/s with S5 seed 5005, one gateway worker, queue size 64, four repeated
+malicious identities, and 20 server-issued tokens per group. The source commit
+recorded in each ledger was
+`cdcfada3e1153916f1c77d352565a79fe636b175`. Each run offered 240 requests; the
+seeded mix contained 127 malicious and 113 normal requests. Measured mean work was
+117.57 ms, yielding **1.411 offered worker-equivalents** (`12 × 117.57 ms`), higher
+than the nominal 1.35 because this sample contained slightly more than 50% malicious
+requests.
+
+| Profile | HTTP 200 | HTTP 429 | HTTP 504 | Decisions of interest | Probe health p95 | Probe failures |
+|---|---:|---:|---:|---|---:|---:|
+| E1 | 148 | 0 | 92 | 240 admitted | 4.546 ms | 0 |
+| E2 | 137 | 47 | 56 | 47 `SOURCE_LIMIT` rejections | 4.060 ms | 0 |
+| E3 | 138 | 0 | 102 | 47 `SOURCE_LIMIT` deferrals | 3.716 ms | 0 |
+
+All 113 normal requests completed in each profile. E2's repeated-source control
+was activated, and E3 emitted deferrals for the same reason code. At this load,
+however, the workload exceeded the provisional S5 p95-knee point of 8 requests/s
+and imposed more than one worker-equivalent of service demand. The 504s therefore
+reflect an overloaded one-worker run; this pilot verifies workload/policy wiring
+and is **not** a matched effectiveness comparison or a capacity result. Retain the
+safety thresholds. Use a longer run near the 8 requests/s provisional S5 point to
+exercise repeated-source limits without starting above the measured knee.
+
+Raw per-profile traffic, ledger, gateway logs, probes, and
+[`pilot-summary.csv`](../experiments/results/stage3-4-pilot-cdcfada/pilot-summary.csv)
+are in [`stage3-4-pilot-cdcfada/`](../experiments/results/stage3-4-pilot-cdcfada/).
+The compact rows include `source_commit`, measured mean cost, offered utilization,
+outcome counts, and independent-probe results.
+
 For matched source identities, all profiles issued 20 server tokens per group and
 used the same seeded group-selection sequence. The gateway and identity registry
 were restarted for every run. E1/E2 used the tokens as source IDs; E3 additionally
@@ -220,8 +253,9 @@ for each run and the eligible group rates.
 ## Coverage still required
 
 S1–S5 scenario configurations now exist. Generator options for attack methods and
-source patterns are implemented, but S4/S5 matched evaluation and Stage 4 S6–S10
-scenarios are still pending, including S6/S10 for its reserve-success exit criterion. Stage 11
+source patterns are implemented, and an S5 wiring pilot has confirmed E2 source-limit
+rejections and E3 source-limit deferrals. Full matched S4/S5 evaluation and Stage 4
+S6–S10 scenarios are still pending, including S6/S10 for its reserve-success exit criterion. Stage 11
 also requires at least 10 independent seeds per configuration. Extend run duration
 or balance source-group assignment so D3's 20-per-group minimum can be evaluated at
 or below 1.0×, and add a repeated-source workload that actually reaches E2 limits.

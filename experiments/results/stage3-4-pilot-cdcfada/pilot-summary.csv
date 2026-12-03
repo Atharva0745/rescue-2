@@ -1,0 +1,4 @@
+run_id,source_commit,scenario_id,profile,rate_per_s,duration_s,offered_requests,mean_cost_ms,offered_worker_equivalents,http_200,http_429,http_504,admit_decisions,defer_decisions,reject_decisions,source_limit_decisions,execution_completed,execution_timed_out,probe_samples,probe_failures,probe_health_latency_p95_ms,probe_cpu_usage_p95_percent
+pilot-s5-e1,cdcfada3e1153916f1c77d352565a79fe636b175,S5,e1,12,20,240,117.57,1.411,148,0,92,240,0,0,0,148,92,400,0,4.546,60.0
+pilot-s5-e2,cdcfada3e1153916f1c77d352565a79fe636b175,S5,e2,12,20,240,117.57,1.411,137,47,56,193,0,47,47,137,56,400,0,4.06,60.0
+pilot-s5-e3,cdcfada3e1153916f1c77d352565a79fe636b175,S5,e3,12,20,240,117.57,1.411,138,0,102,193,47,0,47,138,55,400,0,3.716,60.0

@@ -135,7 +135,7 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 
 ## Stage 3 — Deterministic protection layer
 
-**Status: IMPLEMENTED — S1–S3 matched results recorded; S4–S5 attack configs added, matched E1/E2 evaluation pending**
+**Status: IMPLEMENTED — S1–S3 matched results recorded; S4–S5 configs and an S5 wiring pilot exist, matched E1/E2 evaluation pending**
 
 **Goal:** Basic protection with no ML (configurations E1 and E2).
 
@@ -180,15 +180,17 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
   and 8 req/s for S5; the transition is near 8–9 req/s and S4 is seed-sensitive at 8. This
   is a workload-capacity proxy, not the frozen legitimate-only success target. These points
   do not replace the planned 10/12/15 baseline-normalized matched E1/E2 runs.
-- `traffic-generator/scenarios/s4.json` and `s5.json` now adopt the calibration cost mixes,
-  weighted non-rescue methods, and four repeated malicious identities. They are config-checked
-  but not yet used in E1/E2 runs.
+- `traffic-generator/scenarios/s4.json` and `s5.json` adopt the calibration cost mixes,
+  weighted non-rescue methods, and four repeated malicious identities. One S5 E1/E2/E3
+  wiring pilot at 12 req/s is recorded; its measured offered utilization was 1.411 workers,
+  above the provisional S5 8 req/s p95-knee point, so it is not a valid effectiveness
+  comparison. E2 produced 47 `SOURCE_LIMIT` rejections; full matched S4/S5 runs remain pending.
 
 ---
 
 ## Stage 4 — Emergency-aware admission and first-contact reserve
 
-**Status: IMPLEMENTED — matched S1–S3 matrix recorded; full S1–S10 evaluation pending**
+**Status: IMPLEMENTED — matched S1–S3 matrix recorded; S5 wiring pilot run; full S1–S10 evaluation pending**
 
 **Goal:** Deterministic RESCUE (E3): the core contribution without ML.
 
@@ -227,7 +229,7 @@ eligibility, fairness, success, cost classes, and numeric evaluation targets.
 - `gateway/cmd/rescue-gateway/main.go` adds server-side token issuance, method-only emergency eligibility, reserve/isolation lanes, and the 202/status-poll lifecycle.
 - `traffic-generator/cmd/traffic-generator/main.go` can obtain and reuse issued tokens, sends source-group headers, and polls deferred requests to final outcomes.
 - The generator accepts weighted non-rescue malicious methods, repeated-source and one-request-per-identity patterns, and a separately labelled `MALICIOUS_RESCUE_MIMIC` behavior for S9. Attacker identities use server-issued tokens partitioned from legitimate token pools; source-pattern configs require 20 tokens per group and stop rather than reusing an exhausted one-shot pool.
-- Focused generator tests cover method selection, source separation, one-shot exhaustion, and the unchanged legacy seeded sequence for S1–S3. No new S4–S10 scenarios have been run yet.
+- Focused generator tests cover method selection, source separation, one-shot exhaustion, and the unchanged legacy seeded sequence for S1–S3. An S5 pilot at 12 req/s exercised E3's `SOURCE_LIMIT` deferral, but its 1.411-worker offered load exceeded the provisional 8 req/s S5 p95-knee point; it is wiring/overload evidence only. No full S4/S5 matched evaluation or S6–S10 run has been completed.
 - `docs/stage4.md` records the identity, emergency, reserve, and policy rules.
 - Focused WSL tests pass for token issuance and validation, idempotent pending/final results, lane priority/bounds, and deferral promotion/expiry.
 - `go test ./...`, `go test -race ./...`, and `go vet ./...` pass in WSL; the race-enabled deferral/poll pilot reported no data races.
