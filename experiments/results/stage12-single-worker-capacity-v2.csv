@@ -1,0 +1,6 @@
+run_id,level,rate,duration_s,cost_ms,sent,successful,success_ratio,p95_s
+stage12-capacity-r1,1,5,5.0,100,25,25,1.0000,0.1012
+stage12-capacity-r1,2,8,5.0,100,40,40,1.0000,0.1012
+stage12-capacity-r1,3,10,5.0,100,50,50,1.0000,0.1068
+stage12-capacity-r1,4,12,5.0,100,60,60,1.0000,1.0388
+stage12-capacity-r1,5,15,5.0,100,75,75,1.0000,2.4398

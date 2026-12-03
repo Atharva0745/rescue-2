@@ -1,0 +1,36 @@
+services:
+  gateway:
+    build: .
+    command: ["-addr", "127.0.0.1:8080", "-workers", "4", "-queue-size", "64", "-profile", "e2", "-ledger-dsn", "postgres://rescue:${POSTGRES_PASSWORD}@postgres:5432/rescue?sslmode=disable"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      LEDGER_DSN: "postgres://rescue:${POSTGRES_PASSWORD}@postgres:5432/rescue?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 128
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rescue
+      POSTGRES_DB: rescue
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - rescue-postgres:/var/lib/postgresql/data
+      - ./docs/ledger_schema.sql:/docker-entrypoint-initdb.d/001-ledger-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rescue -d rescue"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    cpus: 0.5
+    mem_limit: 512m
+    pids_limit: 128
+
+volumes:
+  rescue-postgres:
