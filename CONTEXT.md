@@ -74,7 +74,6 @@ emergency eligibility.
 
 ## Current Blockers
 
-- A Git repository is now initialized on `master` with no commits; verified baseline commit/tag is pending.
 - Docker is unavailable in WSL; Docker resource enforcement is not verified.
 - cgroup v2 is mounted but no readable CPU/memory quota files were found. WSL exposes 2 virtual CPUs and about 2.8 GiB RAM; CPU saturation was deliberately verified, memory exhaustion was not.
 - The previous 40 requests/s capacity reference was invalid: benchmark request IDs repeated across rate levels and gateway idempotency reused outcomes. Corrected measurements establish 10 requests/s at one worker; old output files remain for audit only.
@@ -103,6 +102,7 @@ emergency eligibility.
 - Re-measured capacity with one gateway worker and the unchanged 100 ms S1 cost. Two valid runs place 1.0× at 10 requests/s; 12 and 15 requests/s show a clear latency knee.
 - Rescaled S1/S2/S3 defaults to 10 requests/s and their request-rate safety cap to 20; the S1 1.5× profile is 15 requests/s.
 - Completed full-duration S2 and S3 matrices at 5, 8, 10, 12, and 15 requests/s. All requests returned HTTP 200; independent probes reported no failures.
+- Created initial Git commit `96452ac` and tag `stage1-2-capacity-baseline` before beginning Stage 4 alignment.
 - Updated Stage 5 simulated work to check cancellation every 2 ms and added a slow-cancellation test; documented that uncooperative goroutines cannot be forcibly stopped.
 - Added Stage 3 intake validation, E1/E2 global/source/group limits, reason codes, and idempotency.
 - HTTP-verified valid requests, invalid methods, source limits, and duplicate original-outcome behavior.
@@ -133,7 +133,6 @@ Remaining work:
 
 1. Align Stage 4 with frozen identity/emergency policy; implement actual reserve slots, isolation, and deferred promotion.
 2. Run matched E1/E2/E3 matrices using the corrected worker count and load mapping.
-3. Initialize Git and tag the verified baseline (user requested; not yet performed).
-4. Complete Stage 5 long-run leak, OS accounting comparison, and S7 tests.
-5. Validate Docker resource enforcement and PostgreSQL persistence when Docker is available.
-6. Preserve E0–E6-no-ML configurations for matched experiments.
+3. Complete Stage 5 long-run leak, OS accounting comparison, and S7 tests.
+4. Validate Docker resource enforcement and PostgreSQL persistence when Docker is available.
+5. Preserve E0–E6-no-ML configurations for matched experiments.

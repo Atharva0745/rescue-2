@@ -28,7 +28,7 @@ Companion to `architecture.md`. Each stage has a goal, tasks, deliverables, **ex
 
 ## Stage 0 — Setup and specification freeze
 
-**Status: DECISIONS FROZEN — Git repository initialized; verified baseline commit/tag pending**
+**Status: DECISIONS FROZEN — baseline commit `96452ac` tagged `stage1-2-capacity-baseline`**
 
 **Goal:** Remove ambiguity before writing code.
 
