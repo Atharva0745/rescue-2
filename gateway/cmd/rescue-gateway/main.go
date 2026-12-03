@@ -11,10 +11,12 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -36,6 +38,11 @@ type Response struct {
 	LatencyMS int64  `json:"latency_ms"`
 }
 
+type responseOutcome struct {
+	status int
+	body   []byte
+}
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "gateway listen address")
 	workers := flag.Int("workers", 4, "fixed worker count")
@@ -48,9 +55,10 @@ func main() {
 	groupConcurrency := flag.Int("group-concurrency", 32, "per-group concurrent requests")
 	windowSeconds := flag.Int("limit-window-seconds", 60, "sliding-window duration")
 	hardCeilingSeconds := flag.Int("task-hard-ceiling-seconds", 15, "watchdog execution ceiling")
-	reserveWorkers := flag.Int("reserve-workers", 1, "workers reserved for first-contact emergency traffic")
+	reserveSlots := flag.Int("reserve-slots", 1, "bounded first-contact reserve capacity")
 	reservePerGroup := flag.Int("reserve-per-group", 1, "per-group first-contact reserve cap")
-	identityRatePerGroup := flag.Int("identity-rate-per-group", 20, "new identities allowed per group per window")
+	isolationSlots := flag.Int("isolation-slots", 1, "bounded low-priority isolation capacity")
+	identityRatePerGroup := flag.Int("identity-rate-per-group", 20, "identity tokens issuable per group per window")
 	runID := flag.String("run-id", "", "experiment run ID")
 	scenarioID := flag.String("scenario-id", "", "experiment scenario ID")
 	seed := flag.Int64("seed", 0, "experiment seed")
@@ -74,16 +82,27 @@ func main() {
 	if *profile != "e1" && *profile != "e2" && *profile != "e3" {
 		log.Fatalf("profile must be e1, e2, or e3")
 	}
+	if *identityRatePerGroup < 1 || *windowSeconds < 1 {
+		log.Fatal("identity issuance limit and sliding window must be positive")
+	}
 
-	fifo := scheduler.NewFIFO(*queueSize, *workers)
+	var fifo *scheduler.FIFO
+	if *profile == "e3" {
+		fifo, err = scheduler.NewPriorityFIFO(*queueSize, *workers, *reserveSlots, *isolationSlots)
+		if err != nil {
+			log.Fatalf("invalid priority lane configuration: %v", err)
+		}
+	} else {
+		fifo = scheduler.NewFIFO(*queueSize, *workers)
+	}
 	registry := rescuemetrics.NewRegistry()
 	if *runID == "" {
 		*runID = fmt.Sprintf("run-%d", time.Now().UnixNano())
 	}
 	configDescription := fmt.Sprintf(
-		"profile=%s;workers=%d;queue=%d;inflight=%d;source_rate=%d;source_concurrency=%d;group_rate=%d;group_concurrency=%d;window=%d;reserve=%d;reserve_group=%d;identity_rate=%d;hard_ceiling=%d",
+		"profile=%s;workers=%d;queue=%d;inflight=%d;source_rate=%d;source_concurrency=%d;group_rate=%d;group_concurrency=%d;window=%d;reserve_slots=%d;reserve_group=%d;isolation_slots=%d;identity_rate=%d;hard_ceiling=%d",
 		*profile, *workers, *queueSize, *maxInflight, *sourceRate, *sourceConcurrency,
-		*groupRate, *groupConcurrency, *windowSeconds, *reserveWorkers, *reservePerGroup,
+		*groupRate, *groupConcurrency, *windowSeconds, *reserveSlots, *reservePerGroup, *isolationSlots,
 		*identityRatePerGroup, *hardCeilingSeconds,
 	)
 	configDigest := sha256.Sum256([]byte(configDescription))
@@ -131,7 +150,7 @@ func main() {
 		StartedAt:     runStartedAt, Critical: true,
 	})
 	limits := protection.NewLimits(protection.Config{
-		Enabled:                 *profile == "e2",
+		Enabled:                 *profile == "e2" || *profile == "e3",
 		MaxInflight:             *maxInflight,
 		MaxRatePerSource:        *sourceRate,
 		MaxConcurrencyPerSource: *sourceConcurrency,
@@ -141,28 +160,32 @@ func main() {
 	})
 	idempotency := protection.NewIdempotencyStore()
 	identityRegistry := identity.NewRegistry(identity.Config{
-		MaxFirstContactsPerGroup: *identityRatePerGroup,
-		Window:                   time.Duration(*windowSeconds) * time.Second,
+		MaxIssuancesPerGroup: *identityRatePerGroup,
+		Window:               time.Duration(*windowSeconds) * time.Second,
 	})
-	if *reserveWorkers > *workers {
-		*reserveWorkers = *workers
-	}
-	reserve := identity.NewReserve(*reserveWorkers, *reservePerGroup)
+	reserve := identity.NewReserve(*reserveSlots, *reservePerGroup)
 	deferrals := admission.NewDeferralQueue(*queueSize, 5*time.Second)
-	isolation := admission.NewIsolationPool(1)
+	isolation := admission.NewIsolationPool(*isolationSlots)
 	tracker := resources.NewTracker(*workers+*queueSize, time.Duration(*hardCeilingSeconds)*time.Second)
+	runCtx, stopRun := context.WithCancel(context.Background())
 
 	go func() {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
-		for range ticker.C {
-			registry.SetWorkers(fifo.QueueLength(), fifo.ActiveWorkers())
-			snapshot := tracker.Snapshot()
-			registry.SetResources(snapshot.Active, snapshot.Orphaned, snapshot.TotalWorkerSeconds, snapshot.OrphanedWorkerSeconds)
-			ledgerStats := ledgerWriter.Stats()
-			registry.SetLedger(ledgerStats.Depth, ledgerStats.Dropped, ledgerStats.DroppedCritical, ledgerStats.WriteFailures)
-			reserveInUse, reserveCapacity := reserve.Usage()
-			registry.SetReserve(reserveInUse, reserveCapacity)
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				deferrals.Process()
+				registry.SetWorkers(fifo.QueueLength(), fifo.ActiveWorkers())
+				snapshot := tracker.Snapshot()
+				registry.SetResources(snapshot.Active, snapshot.Orphaned, snapshot.TotalWorkerSeconds, snapshot.OrphanedWorkerSeconds)
+				ledgerStats := ledgerWriter.Stats()
+				registry.SetLedger(ledgerStats.Depth, ledgerStats.Dropped, ledgerStats.DroppedCritical, ledgerStats.WriteFailures)
+				reserveInUse, reserveCapacity := reserve.Usage()
+				registry.SetReserve(reserveInUse, reserveCapacity)
+			}
 		}
 	}()
 
@@ -171,6 +194,78 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.Handle("/metrics", http.HandlerFunc(registry.Handler))
+	mux.HandleFunc("/v1/identities", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var request struct {
+			SourceGroup string `json:"source_group"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"INVALID_REQUEST"}`, http.StatusBadRequest)
+			return
+		}
+		request.SourceGroup = strings.TrimSpace(request.SourceGroup)
+		if request.SourceGroup == "" || len(request.SourceGroup) > 64 {
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"INVALID_SOURCE_GROUP"}`, http.StatusBadRequest)
+			return
+		}
+		token, allowed, err := identityRegistry.Issue(request.SourceGroup)
+		if err != nil {
+			log.Printf("identity token generation failed: %v", err)
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"IDENTITY_ISSUANCE_FAILED"}`, http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"IDENTITY_ISSUANCE_LIMIT"}`, http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"identity_token": token, "source_group": request.SourceGroup})
+	})
+	mux.HandleFunc("/v1/requests/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		requestID := r.URL.Query().Get("request_id")
+		if requestID == "" || len(requestID) > 128 {
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"INVALID_REQUEST_ID"}`, http.StatusBadRequest)
+			return
+		}
+		outcome, exists := idempotency.Get(requestID)
+		if !exists {
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"UNKNOWN_REQUEST"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if !outcome.Completed {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusAccepted)
+			if len(outcome.Body) == 0 {
+				json.NewEncoder(w).Encode(map[string]string{"request_id": requestID, "status": "pending"})
+				return
+			}
+			w.Write(outcome.Body)
+			return
+		}
+		if outcome.StatusCode == 0 {
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"reason":"OUTCOME_UNAVAILABLE"}`, http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(outcome.StatusCode)
+		w.Write(outcome.Body)
+	})
 	mux.HandleFunc("/v1/requests", func(w http.ResponseWriter, r *http.Request) {
 		arrivedAt := time.Now()
 		if r.Method != http.MethodPost {
@@ -193,6 +288,14 @@ func main() {
 		if sourceGroup == "" {
 			sourceGroup = "default"
 		}
+		sourceGroup = strings.TrimSpace(sourceGroup)
+		if sourceGroup == "" {
+			sourceGroup = "default"
+		}
+		if len(sourceGroup) > 64 {
+			http.Error(w, `{"reason":"INVALID_SOURCE_GROUP"}`, http.StatusBadRequest)
+			return
+		}
 		requestBytes := int(r.ContentLength)
 		if requestBytes < 0 {
 			requestBytes = 0
@@ -202,6 +305,16 @@ func main() {
 			SourceGroup: sourceGroup, Method: req.Method, RequestBytes: requestBytes,
 			DeadlineMS: req.DeadlineMS, ArrivedAt: arrivedAt,
 		})
+		source := r.Header.Get("X-Source-ID")
+		if source == "" {
+			source = r.RemoteAddr
+		}
+		if len(source) > 128 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"reason": "INVALID_SOURCE_ID"})
+			return
+		}
 
 		outcome, first := idempotency.Begin(req.RequestID)
 		if !first {
@@ -214,7 +327,11 @@ func main() {
 			if !outcome.Completed {
 				w.Header().Set("Retry-After", "1")
 				w.WriteHeader(http.StatusAccepted)
-				json.NewEncoder(w).Encode(map[string]any{"request_id": req.RequestID, "reason": protection.ReasonDuplicatePending, "status": "pending"})
+				if len(outcome.Body) == 0 {
+					json.NewEncoder(w).Encode(map[string]any{"request_id": req.RequestID, "reason": protection.ReasonDuplicatePending, "status": "pending"})
+				} else {
+					w.Write(outcome.Body)
+				}
 				return
 			}
 			w.WriteHeader(outcome.StatusCode)
@@ -222,87 +339,52 @@ func main() {
 			return
 		}
 
-		source := r.Header.Get("X-Source-ID")
-		if source == "" {
-			source = r.RemoteAddr
-		}
 		group := sourceGroup
 		token := r.Header.Get("X-Identity-Token")
-		if token == "" {
-			token = "ip-" + r.RemoteAddr
-		}
 
 		reason, allowed := protection.ReasonOk, true
 		reserveAcquired := false
 		isolationAcquired := false
 		limitsAcquired := false
+		deferred := false
 		decisionAction := admission.DecisionAdmit
-		emergencyEligible := req.Method == "request_rescue" || r.Header.Get("X-Emergency") == "true"
+		emergencyEligible := req.Method == "request_rescue"
 		firstContact := false
 		pressure := float64(fifo.ActiveWorkers()+fifo.QueueLength()) / float64(*workers+*queueSize)
 		if *profile == "e3" {
-			firstContact, issuanceAllowed := identityRegistry.Observe(token, group)
+			var tokenValid bool
+			firstContact, tokenValid = identityRegistry.Observe(token, group)
 			reserveAvailable := reserve.Available()
-			if firstContact && !issuanceAllowed {
-				reason = admission.ReasonIdentityLimit
+			if !tokenValid {
+				reason = "INVALID_IDENTITY_TOKEN"
 				allowed = false
-			} else if firstContact && emergencyEligible && reserveAvailable {
-				reserveAcquired = reserve.TryAcquire(group)
-				if reserveAcquired {
+			} else if firstContact && emergencyEligible {
+				if reserveAvailable && reserve.TryAcquire(group) {
+					reserveAcquired = true
 					reason = admission.ReasonReserve
 				} else {
-					if deferrals.Push(req.RequestID) {
-						enqueueLedger(ledger.Event{
-							Type: "decision", RunID: *runID, RequestID: req.RequestID, SourceGroup: group,
-							Method: req.Method, Decision: admission.DecisionDefer, ReasonCode: "RESERVE_PRESSURE",
-							PolicyVersion: admission.PolicyVersion, ArrivedAt: arrivedAt,
-							Features: map[string]any{"first_contact": true, "emergency": emergencyEligible, "pressure": pressure},
-							Critical: true,
-						})
-						idempotency.Complete(req.RequestID, http.StatusAccepted, []byte(`{"reason":"RESERVE_PRESSURE","action":"defer"}`))
-						w.Header().Set("Content-Type", "application/json")
-						w.Header().Set("Retry-After", "1")
-						w.WriteHeader(http.StatusAccepted)
-						json.NewEncoder(w).Encode(map[string]any{"request_id": req.RequestID, "reason": "RESERVE_PRESSURE", "action": admission.DecisionDefer, "policy_version": admission.PolicyVersion})
-						return
-					}
-					reason = admission.ReasonQueueFull
-					allowed = false
+					deferred = true
+					decisionAction = admission.DecisionDefer
+					reason = "RESERVE_PRESSURE"
 				}
 			} else {
 				reason, allowed = limits.Admit(source, group)
 				limitsAcquired = allowed
-				costDefaults := map[string]int{"check_info": 20, "report_location": 50, "request_rescue": 100, "update_request": 30}
 				inputs := admission.Inputs{
 					HardLimit:        reason,
 					Emergency:        emergencyEligible,
 					FirstContact:     firstContact,
 					ReserveAvailable: reserveAvailable,
 					Pressure:         pressure,
-					CostMillis:       costDefaults[req.Method],
+					CostMillis:       req.CostMillis,
 					QueueFull:        fifo.QueueLength() >= *queueSize,
 				}
 				decision := admission.Decide(inputs)
 				reason = decision.Reason
 				decisionAction = decision.Action
 				if decision.Action == admission.DecisionDefer {
-					if deferrals.Push(req.RequestID) {
-						enqueueLedger(ledger.Event{
-							Type: "decision", RunID: *runID, RequestID: req.RequestID, SourceGroup: group,
-							Method: req.Method, Decision: admission.DecisionDefer, ReasonCode: reason,
-							PolicyVersion: decision.PolicyVersion, ArrivedAt: arrivedAt,
-							Features: map[string]any{"first_contact": firstContact, "emergency": emergencyEligible, "pressure": pressure, "cost_ms": inputs.CostMillis},
-							Critical: true,
-						})
-						idempotency.Complete(req.RequestID, http.StatusAccepted, []byte(`{"reason":"`+reason+`","action":"defer"}`))
-						w.Header().Set("Content-Type", "application/json")
-						w.Header().Set("Retry-After", "1")
-						w.WriteHeader(http.StatusAccepted)
-						json.NewEncoder(w).Encode(map[string]any{"request_id": req.RequestID, "reason": reason, "action": admission.DecisionDefer, "policy_version": decision.PolicyVersion})
-						return
-					}
-					reason = admission.ReasonQueueFull
-					allowed = false
+					deferred = true
+					limitsAcquired = false
 				} else if decision.Action == admission.DecisionIsolate {
 					if !isolation.TryAcquire() {
 						reason = "ISOLATION_FULL"
@@ -318,7 +400,7 @@ func main() {
 			reason, allowed = limits.Admit(source, group)
 			limitsAcquired = allowed
 		}
-		if !allowed {
+		if !allowed && !deferred {
 			decisionAction = admission.DecisionReject
 		}
 		enqueueLedger(ledger.Event{
@@ -332,19 +414,23 @@ func main() {
 			},
 			Critical: true,
 		})
-		if !allowed {
+		if !allowed && !deferred {
 			status := http.StatusTooManyRequests
-			idempotency.Complete(req.RequestID, status, []byte(`{"reason":"`+reason+`"}`))
+			body, _ := json.Marshal(map[string]string{"request_id": req.RequestID, "reason": reason})
+			idempotency.Complete(req.RequestID, status, body)
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(status)
-			json.NewEncoder(w).Encode(map[string]any{"request_id": req.RequestID, "reason": reason})
+			w.Write(body)
 			return
 		}
 
 		result := make(chan error, 1)
-		jobCtx, cancel := context.WithTimeout(r.Context(), time.Duration(req.DeadlineMS)*time.Millisecond)
-		defer cancel()
+		jobParent := r.Context()
+		if deferred {
+			jobParent = runCtx
+		}
+		jobCtx, cancel := context.WithTimeout(jobParent, time.Duration(req.DeadlineMS)*time.Millisecond)
 		var releaseOnce sync.Once
 		releaseResources := func() {
 			releaseOnce.Do(func() {
@@ -361,15 +447,7 @@ func main() {
 		}
 		if !tracker.Reserve(req.RequestID, cancel, releaseResources) {
 			cancel()
-			if limitsAcquired {
-				limits.Release(source, group)
-			}
-			if reserveAcquired {
-				reserve.Release(group)
-			}
-			if isolationAcquired {
-				isolation.Release()
-			}
+			releaseResources()
 			body := []byte(`{"reason":"RESOURCE_LIMIT"}`)
 			idempotency.Complete(req.RequestID, http.StatusServiceUnavailable, body)
 			w.Header().Set("Content-Type", "application/json")
@@ -423,43 +501,142 @@ func main() {
 		}
 
 		start := time.Now()
-		if !fifo.Enqueue(job) {
-			registry.RequestRejected()
-			tracker.Abort(req.RequestID)
-			releaseResources()
-			idempotency.Complete(req.RequestID, http.StatusServiceUnavailable, []byte(`{"reason":"QUEUE_FULL"}`))
-			w.Header().Set("Retry-After", "1")
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			json.NewEncoder(w).Encode(map[string]any{"request_id": req.RequestID, "reason": protection.ReasonQueueFull})
-			return
+		completed := make(chan responseOutcome, 1)
+		var awaitOnce sync.Once
+		awaitResult := func() {
+			awaitOnce.Do(func() {
+				go func() {
+					err := <-result
+					status, body := resultOutcome(req.RequestID, err, start, registry)
+					idempotency.Complete(req.RequestID, status, body)
+					completed <- responseOutcome{status: status, body: body}
+				}()
+			})
 		}
-		registry.RequestAccepted()
-
-		select {
-		case err := <-result:
-			latency := time.Since(start).Milliseconds()
-			if err != nil {
-				if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-					body := []byte(`{"reason":"DEADLINE_EXCEEDED"}`)
-					idempotency.Complete(req.RequestID, http.StatusGatewayTimeout, body)
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusGatewayTimeout)
-					w.Write(body)
-					return
-				}
-				body := []byte(`{"reason":"WORK_FAILED"}`)
-				idempotency.Complete(req.RequestID, http.StatusInternalServerError, body)
+		enqueueJob := func() bool {
+			if reserveAcquired {
+				return fifo.EnqueueReserve(job)
+			}
+			if isolationAcquired {
+				return fifo.EnqueueIsolation(job)
+			}
+			return fifo.Enqueue(job)
+		}
+		if deferred {
+			pendingBody, _ := json.Marshal(map[string]string{
+				"request_id": req.RequestID,
+				"status":     "deferred",
+				"reason":     reason,
+				"status_url": "/v1/requests/status?request_id=" + url.QueryEscape(req.RequestID),
+			})
+			idempotency.SetPending(req.RequestID, pendingBody)
+			deferredReason := reason
+			item := admission.DeferredItem{
+				RequestID: req.RequestID,
+				Expired:   func() bool { return jobCtx.Err() != nil },
+				Promote: func() bool {
+					if jobCtx.Err() != nil {
+						return false
+					}
+					promotionReason := admission.ReasonOk
+					if deferredReason == "RESERVE_PRESSURE" {
+						if !reserve.TryAcquire(group) {
+							return false
+						}
+						reserveAcquired = true
+						promotionReason = admission.ReasonReserve
+					} else {
+						var limitAllowed bool
+						promotionReason, limitAllowed = limits.Admit(source, group)
+						if !limitAllowed {
+							return false
+						}
+						limitsAcquired = true
+					}
+					if !enqueueJob() {
+						if reserveAcquired {
+							reserve.Release(group)
+							reserveAcquired = false
+						}
+						if limitsAcquired {
+							limits.Release(source, group)
+							limitsAcquired = false
+						}
+						return false
+					}
+					registry.RequestAccepted()
+					awaitResult()
+					enqueueLedger(ledger.Event{
+						Type: "decision", RunID: *runID, RequestID: req.RequestID, SourceGroup: group,
+						Method: req.Method, Decision: admission.DecisionAdmit, ReasonCode: promotionReason,
+						PolicyVersion: admission.PolicyVersion, ArrivedAt: arrivedAt,
+						Features: map[string]any{"first_contact": firstContact, "emergency": emergencyEligible, "promoted": true},
+						Critical: true,
+					})
+					return true
+				},
+				OnExpire: func() {
+					deadlineExceeded := errors.Is(jobCtx.Err(), context.DeadlineExceeded)
+					cancel()
+					if deadlineExceeded {
+						tracker.Finish(req.RequestID, context.DeadlineExceeded)
+					} else {
+						tracker.Abort(req.RequestID)
+					}
+					releaseResources()
+					status := http.StatusGone
+					expiryReason := "DEFERRED_EXPIRED"
+					if deadlineExceeded {
+						status = http.StatusGatewayTimeout
+						expiryReason = "DEADLINE_EXCEEDED"
+					}
+					body, _ := json.Marshal(map[string]string{
+						"request_id": req.RequestID,
+						"status":     "expired",
+						"reason":     expiryReason,
+					})
+					idempotency.Complete(req.RequestID, status, body)
+				},
+			}
+			if !deferrals.PushItem(item) {
+				cancel()
+				tracker.Abort(req.RequestID)
+				releaseResources()
+				body, _ := json.Marshal(map[string]string{"request_id": req.RequestID, "reason": admission.ReasonQueueFull})
+				idempotency.Complete(req.RequestID, http.StatusTooManyRequests, body)
 				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusInternalServerError)
+				w.WriteHeader(http.StatusTooManyRequests)
 				w.Write(body)
 				return
 			}
-			registry.RequestCompleted(uint64(time.Since(start).Microseconds()))
 			w.Header().Set("Content-Type", "application/json")
-			body, _ := json.Marshal(Response{RequestID: req.RequestID, Status: "completed", LatencyMS: latency})
-			idempotency.Complete(req.RequestID, http.StatusOK, body)
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusAccepted)
+			w.Write(pendingBody)
+			return
+		}
+
+		if !enqueueJob() {
+			registry.RequestRejected()
+			cancel()
+			tracker.Abort(req.RequestID)
+			releaseResources()
+			body, _ := json.Marshal(map[string]string{"request_id": req.RequestID, "reason": protection.ReasonQueueFull})
+			idempotency.Complete(req.RequestID, http.StatusServiceUnavailable, body)
+			w.Header().Set("Retry-After", "1")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
 			w.Write(body)
+			return
+		}
+		registry.RequestAccepted()
+		awaitResult()
+
+		select {
+		case outcome := <-completed:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(outcome.status)
+			w.Write(outcome.body)
 		case <-r.Context().Done():
 			return
 		}
@@ -470,6 +647,7 @@ func main() {
 		signals := make(chan os.Signal, 1)
 		signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 		<-signals
+		stopRun()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(ctx)
@@ -479,6 +657,7 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	stopRun()
 	fifo.Stop()
 	enqueueLedger(ledger.Event{Type: "run_finished", RunID: *runID, ScenarioID: *scenarioID, Seed: *seed, FinishedAt: time.Now(), Critical: true})
 	closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -486,4 +665,22 @@ func main() {
 	if err := ledgerWriter.Close(closeCtx); err != nil {
 		log.Printf("ledger shutdown incomplete: %v", err)
 	}
+}
+
+func resultOutcome(requestID string, err error, start time.Time, registry *rescuemetrics.Registry) (int, []byte) {
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			body, _ := json.Marshal(map[string]string{"request_id": requestID, "reason": "DEADLINE_EXCEEDED"})
+			return http.StatusGatewayTimeout, body
+		}
+		body, _ := json.Marshal(map[string]string{"request_id": requestID, "reason": "WORK_FAILED"})
+		return http.StatusInternalServerError, body
+	}
+	registry.RequestCompleted(uint64(time.Since(start).Microseconds()))
+	body, _ := json.Marshal(Response{
+		RequestID: requestID,
+		Status:    "completed",
+		LatencyMS: time.Since(start).Milliseconds(),
+	})
+	return http.StatusOK, body
 }

@@ -1,0 +1,46 @@
+run_id,profile,scenario_id,rate_rps,qualifying_groups,group_success_pct,gap_percentage_points,status
+mx-e1-s1-r05,e1,S1,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s1-r05,e2,S1,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s1-r05,e3,S1,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s1-r08,e1,S1,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s1-r08,e2,S1,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s1-r08,e3,S1,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s1-r10,e1,S1,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s1-r10,e2,S1,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s1-r10,e3,S1,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s1-r12,e1,S1,12,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s1-r12,e2,S1,12,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s1-r12,e3,S1,12,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s1-r15,e1,S1,15,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s1-r15,e2,S1,15,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s1-r15,e3,S1,15,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s2-r05,e1,S2,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s2-r05,e2,S2,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s2-r05,e3,S2,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s2-r08,e1,S2,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s2-r08,e2,S2,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s2-r08,e3,S2,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s2-r10,e1,S2,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s2-r10,e2,S2,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s2-r10,e3,S2,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s2-r12,e1,S2,12,2,"{""group-000001"":100.0,""group-000008"":100.0}",0.0,estimable
+mx-e2-s2-r12,e2,S2,12,2,"{""group-000001"":100.0,""group-000008"":100.0}",0.0,estimable
+mx-e3-s2-r12,e3,S2,12,2,"{""group-000001"":100.0,""group-000008"":100.0}",0.0,estimable
+mx-e1-s2-r15,e1,S2,15,4,"{""group-000001"":100.0,""group-000004"":100.0,""group-000006"":100.0,""group-000008"":100.0}",0.0,estimable
+mx-e2-s2-r15,e2,S2,15,4,"{""group-000001"":100.0,""group-000004"":100.0,""group-000006"":100.0,""group-000008"":100.0}",0.0,estimable
+mx-e3-s2-r15,e3,S2,15,4,"{""group-000001"":100.0,""group-000004"":100.0,""group-000006"":100.0,""group-000008"":100.0}",0.0,estimable
+mx-e1-s3-r05,e1,S3,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s3-r05,e2,S3,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s3-r05,e3,S3,5,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s3-r08,e1,S3,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s3-r08,e2,S3,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s3-r08,e3,S3,8,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s3-r10,e1,S3,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s3-r10,e2,S3,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s3-r10,e3,S3,10,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s3-r12,e1,S3,12,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s3-r12,e2,S3,12,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s3-r12,e3,S3,12,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e1-s3-r15,e1,S3,15,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e2-s3-r15,e2,S3,15,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests
+mx-e3-s3-r15,e3,S3,15,0,{},,not estimable: fewer than two groups with 20 first-contact emergency requests

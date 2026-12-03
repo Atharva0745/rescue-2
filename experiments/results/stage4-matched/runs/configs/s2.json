@@ -1,0 +1,18 @@
+{
+  "scenario_id": "S2",
+  "run_id": "S2-seed-1002",
+  "seed": 1002,
+  "target_url": "http://127.0.0.1:18137/v1/requests",
+  "max_request_rate": 10,
+  "duration_seconds": 10,
+  "mix_normal_percent": 0,
+  "mix_emergency_percent": 100,
+  "mix_malicious_percent": 0,
+  "cost_normal_min_ms": 10,
+  "cost_normal_max_ms": 40,
+  "cost_emergency_ms": 50,
+  "cost_malicious_ms": 200,
+  "request_timeout_seconds": 15,
+  "safety_max_request_rate": 20,
+  "safety_max_duration_seconds": 300
+}

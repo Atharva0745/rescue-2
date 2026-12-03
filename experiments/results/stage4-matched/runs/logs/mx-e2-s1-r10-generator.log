@@ -1,0 +1,4 @@
+2026/12/03 16:30:34 obtained 20 server-issued identity tokens for each of 8 source groups
+2026/12/03 16:30:34 Starting scenario S1 at 10 req/s for 10 seconds
+2026/12/03 16:30:44 generator CPU 1.1%; saturation not detected
+scenario completed

@@ -92,8 +92,13 @@ and cost distribution as the compared experiment. The Stage 1 estimate of approx
 | A7 | Initial experiments use one host and fixed worker pool | Results may not generalize to other deployments | State limitation; repeat runs on same host |
 | A8 | Simulated workers cooperate with context cancellation | Real handlers may not stop promptly | Cancellation and watchdog tests |
 
-## Implementation Alignment To Verify
+## Implementation Alignment
 
-The Stage 4 prototype currently accepts `X-Identity-Token` from the client rather than issuing
-tokens server-side, and its emergency check also accepts `X-Emergency: true`. Update these
-behaviors to match D1 and D2 before using E3 outcomes to judge the frozen policy.
+The E3 implementation issues opaque tokens through `POST /v1/identities`, binds each token to
+its source group, and counts first contact on the token's first request during that gateway
+run. E3 requests with unissued tokens or a mismatched group are rejected. Only the validated
+`request_rescue` method grants emergency eligibility; `X-Emergency` is ignored. HTTP behavior
+has been verified, and a matched E1/E2/E3 matrix has been run for available S1–S3 scenarios.
+The full planned coverage remains pending; in particular, D3 is not estimable at or below
+1.0× from the current 10-second runs because no group reaches its 20-request minimum.
+See [`docs/stage4_matched_results.md`](stage4_matched_results.md).

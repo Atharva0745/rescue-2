@@ -13,30 +13,47 @@ import (
 )
 
 type RequestLabel struct {
-	RequestID    string `json:"request_id"`
-	ScenarioID   string `json:"scenario_id"`
-	RunID        string `json:"run_id"`
-	Label        string `json:"label"`
-	Method       string `json:"method"`
-	SourceGroup  string `json:"source_group"`
-	CostMS       int    `json:"cost_ms"`
-	DeadlineMS   int    `json:"deadline_ms"`
-	Interarrival int64  `json:"interarrival_ms"`
-	Seed         int64  `json:"seed"`
-	SentAtUnixNS int64  `json:"sent_at_unix_ns"`
-	StatusCode   int    `json:"status_code,omitempty"`
-	LatencyMS    int64  `json:"latency_ms,omitempty"`
+	RequestID     string `json:"request_id"`
+	IdentityToken string `json:"-"`
+	ScenarioID    string `json:"scenario_id"`
+	RunID         string `json:"run_id"`
+	Label         string `json:"label"`
+	Method        string `json:"method"`
+	SourceGroup   string `json:"source_group"`
+	CostMS        int    `json:"cost_ms"`
+	DeadlineMS    int    `json:"deadline_ms"`
+	Interarrival  int64  `json:"interarrival_ms"`
+	Seed          int64  `json:"seed"`
+	SentAtUnixNS  int64  `json:"sent_at_unix_ns"`
+	StatusCode    int    `json:"status_code,omitempty"`
+	LatencyMS     int64  `json:"latency_ms,omitempty"`
 }
 
 type Generator struct {
-	Config config.Config
-	Rand   *rand.Rand
-	mu     sync.Mutex
-	sent   int
+	Config    config.Config
+	Rand      *rand.Rand
+	mu        sync.Mutex
+	sent      int
+	tokens    map[string][]string
+	nextToken map[string]int
 }
 
 func New(c config.Config) *Generator {
-	return &Generator{Config: c, Rand: rand.New(rand.NewSource(c.Seed))}
+	return &Generator{
+		Config:    c,
+		Rand:      rand.New(rand.NewSource(c.Seed)),
+		tokens:    make(map[string][]string),
+		nextToken: make(map[string]int),
+	}
+}
+
+func (g *Generator) SetIdentityTokens(tokens map[string][]string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for group, values := range tokens {
+		g.tokens[group] = append([]string(nil), values...)
+		g.nextToken[group] = 0
+	}
 }
 
 func (g *Generator) NextRequest(previous time.Time) RequestLabel {
@@ -70,19 +87,27 @@ func (g *Generator) NextRequest(previous time.Time) RequestLabel {
 	if !previous.IsZero() {
 		interarrival = now.Sub(previous).Milliseconds()
 	}
+	sourceGroup := "group-" + pad(g.Rand.Intn(8)+1)
+	var identityToken string
+	if tokens := g.tokens[sourceGroup]; len(tokens) > 0 {
+		index := g.nextToken[sourceGroup] % len(tokens)
+		identityToken = tokens[index]
+		g.nextToken[sourceGroup]++
+	}
 
 	return RequestLabel{
-		RequestID:    g.Config.RunID + "-" + pad(g.sent),
-		ScenarioID:   g.Config.ScenarioID,
-		RunID:        g.Config.RunID,
-		Label:        label,
-		Method:       method,
-		SourceGroup:  "group-" + pad(g.Rand.Intn(8)+1),
-		CostMS:       cost,
-		DeadlineMS:   deadline,
-		Interarrival: interarrival,
-		Seed:         g.Config.Seed,
-		SentAtUnixNS: now.UnixNano(),
+		RequestID:     g.Config.RunID + "-" + pad(g.sent),
+		IdentityToken: identityToken,
+		ScenarioID:    g.Config.ScenarioID,
+		RunID:         g.Config.RunID,
+		Label:         label,
+		Method:        method,
+		SourceGroup:   sourceGroup,
+		CostMS:        cost,
+		DeadlineMS:    deadline,
+		Interarrival:  interarrival,
+		Seed:          g.Config.Seed,
+		SentAtUnixNS:  now.UnixNano(),
 	}
 }
 

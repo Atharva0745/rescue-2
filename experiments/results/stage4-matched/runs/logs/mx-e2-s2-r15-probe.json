@@ -1,0 +1,1 @@
+{"cpu_usage_percent_max": 55.556, "cpu_usage_percent_p95": 54.545, "failures": 0, "health_latency_ms_max": 22.352, "health_latency_ms_p50": 0.623, "health_latency_ms_p95": 3.861, "health_latency_ms_p99": 5.91, "samples": 240, "scheduler_lag_ms_max": 3.314, "scheduler_lag_ms_p95": 0.287}

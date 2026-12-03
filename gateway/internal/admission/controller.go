@@ -16,6 +16,7 @@ const (
 	ReasonReserve       = "FIRST_CONTACT_RESERVE"
 	ReasonGlobalLimit   = "GLOBAL_LIMIT"
 	ReasonSourceLimit   = "SOURCE_LIMIT"
+	ReasonGroupLimit    = "GROUP_LIMIT"
 	ReasonQueueFull     = "QUEUE_FULL"
 	ReasonIdentityLimit = "IDENTITY_LIMIT"
 	ReasonCostPressure  = "COST_PRESSURE"
@@ -41,6 +42,9 @@ type Decision struct {
 func Decide(in Inputs) Decision {
 	decision := Decision{PolicyVersion: PolicyVersion, Inputs: in}
 	switch {
+	case in.HardLimit == ReasonSourceLimit || in.HardLimit == ReasonGroupLimit:
+		decision.Action = DecisionDefer
+		decision.Reason = in.HardLimit
 	case in.HardLimit != "" && in.HardLimit != ReasonOk:
 		decision.Action = DecisionReject
 		decision.Reason = in.HardLimit
@@ -53,9 +57,6 @@ func Decide(in Inputs) Decision {
 	case in.HardLimit == ReasonQueueFull || in.QueueFull:
 		decision.Action = DecisionReject
 		decision.Reason = ReasonQueueFull
-	case in.HardLimit == ReasonSourceLimit:
-		decision.Action = DecisionDefer
-		decision.Reason = ReasonSourceLimit
 	case in.Pressure >= 0.75 && in.CostMillis >= 100:
 		decision.Action = DecisionIsolate
 		decision.Reason = ReasonCostPressure
@@ -69,6 +70,9 @@ func Decide(in Inputs) Decision {
 type DeferredItem struct {
 	RequestID string
 	ExpiresAt time.Time
+	Expired   func() bool
+	Promote   func() bool
+	OnExpire  func()
 }
 
 type DeferralQueue struct {
@@ -83,46 +87,54 @@ func NewDeferralQueue(max int, ttl time.Duration) *DeferralQueue {
 }
 
 func (q *DeferralQueue) Push(requestID string) bool {
+	return q.PushItem(DeferredItem{RequestID: requestID})
+}
+
+func (q *DeferralQueue) PushItem(item DeferredItem) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	now := time.Now()
-	q.prune(now)
 	if len(q.items) >= q.max {
 		return false
 	}
-	q.items = append(q.items, DeferredItem{RequestID: requestID, ExpiresAt: now.Add(q.ttl)})
+	if item.ExpiresAt.IsZero() {
+		item.ExpiresAt = time.Now().Add(q.ttl)
+	}
+	q.items = append(q.items, item)
 	return true
 }
 
-func (q *DeferralQueue) PopExpired(requestID string) bool {
+func (q *DeferralQueue) Process() (promoted, expired int) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	now := time.Now()
-	q.prune(now)
-	for i, item := range q.items {
-		if item.RequestID == requestID {
-			q.items = append(q.items[:i], q.items[i+1:]...)
-			return true
+	remaining := q.items[:0]
+	var expiredItems []DeferredItem
+	for _, item := range q.items {
+		if !item.ExpiresAt.After(now) || item.Expired != nil && item.Expired() {
+			expiredItems = append(expiredItems, item)
+			continue
 		}
+		if item.Promote != nil && item.Promote() {
+			promoted++
+			continue
+		}
+		remaining = append(remaining, item)
 	}
-	return false
+	q.items = remaining
+	q.mu.Unlock()
+
+	for _, item := range expiredItems {
+		if item.OnExpire != nil {
+			item.OnExpire()
+		}
+		expired++
+	}
+	return promoted, expired
 }
 
 func (q *DeferralQueue) Len() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.prune(time.Now())
 	return len(q.items)
-}
-
-func (q *DeferralQueue) prune(now time.Time) {
-	out := q.items[:0]
-	for _, item := range q.items {
-		if item.ExpiresAt.After(now) {
-			out = append(out, item)
-		}
-	}
-	q.items = out
 }
 
 type IsolationPool struct {

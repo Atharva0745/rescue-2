@@ -38,13 +38,55 @@ func TestCostPressureIsolates(t *testing.T) {
 	}
 }
 
+func TestSourceLimitDefersForPromotion(t *testing.T) {
+	decision := Decide(Inputs{HardLimit: ReasonSourceLimit})
+	if decision.Action != DecisionDefer || decision.Reason != ReasonSourceLimit {
+		t.Fatalf("decision = %+v", decision)
+	}
+}
+
 func TestDeferralQueueExpires(t *testing.T) {
 	queue := NewDeferralQueue(2, 5*time.Millisecond)
-	if !queue.Push("one") {
+	expired := false
+	if !queue.PushItem(DeferredItem{RequestID: "one", OnExpire: func() { expired = true }}) {
 		t.Fatal("first item rejected")
 	}
 	time.Sleep(10 * time.Millisecond)
-	if queue.Len() != 0 {
+	promoted, expiredCount := queue.Process()
+	if promoted != 0 || expiredCount != 1 || queue.Len() != 0 || !expired {
 		t.Fatal("expired item remained in queue")
+	}
+}
+
+func TestDeferralQueuePromotesWhenCapacityBecomesAvailable(t *testing.T) {
+	queue := NewDeferralQueue(2, time.Second)
+	available := false
+	if !queue.PushItem(DeferredItem{
+		RequestID: "one",
+		Promote:   func() bool { return available },
+	}) {
+		t.Fatal("item rejected")
+	}
+	if promoted, _ := queue.Process(); promoted != 0 || queue.Len() != 1 {
+		t.Fatal("item promoted before capacity was available")
+	}
+	available = true
+	if promoted, _ := queue.Process(); promoted != 1 || queue.Len() != 0 {
+		t.Fatal("item was not promoted after capacity became available")
+	}
+}
+
+func TestDeferralQueueExpiresWhenTaskContextEnds(t *testing.T) {
+	queue := NewDeferralQueue(1, time.Second)
+	expired := false
+	if !queue.PushItem(DeferredItem{
+		RequestID: "deadline",
+		Expired:   func() bool { return true },
+		OnExpire:  func() { expired = true },
+	}) {
+		t.Fatal("item rejected")
+	}
+	if _, count := queue.Process(); count != 1 || !expired || queue.Len() != 0 {
+		t.Fatal("context-expired item was not removed")
 	}
 }

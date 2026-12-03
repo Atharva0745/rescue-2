@@ -104,3 +104,87 @@ func TestWorkersReleaseAfterCompletion(t *testing.T) {
 		t.Fatalf("active workers = %d, want 0", got)
 	}
 }
+
+func TestPriorityLanesShareWorkersAndReservePriority(t *testing.T) {
+	fifo, err := NewPriorityFIFO(3, 1, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fifo.Stop()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	if !fifo.Enqueue(&Job{
+		Ctx: context.Background(),
+		Work: func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		},
+		Result: make(chan error, 1),
+	}) {
+		t.Fatal("could not start blocking job")
+	}
+	<-started
+
+	var mu sync.Mutex
+	var order []string
+	results := make(chan error, 3)
+	makeJob := func(id string) *Job {
+		return &Job{
+			RequestID: id,
+			Ctx:       context.Background(),
+			Result:    results,
+			Work: func(context.Context) error {
+				mu.Lock()
+				order = append(order, id)
+				mu.Unlock()
+				return nil
+			},
+		}
+	}
+	if !fifo.Enqueue(makeJob("normal")) || !fifo.EnqueueIsolation(makeJob("isolation")) || !fifo.EnqueueReserve(makeJob("reserve")) {
+		t.Fatal("a configured lane rejected its slot")
+	}
+	close(release)
+	for i := 0; i < 3; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 3 || order[0] != "reserve" || order[1] != "normal" || order[2] != "isolation" {
+		t.Fatalf("execution order = %v", order)
+	}
+}
+
+func TestPriorityQueueSlotsAreBounded(t *testing.T) {
+	fifo, err := NewPriorityFIFO(3, 1, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fifo.Stop()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fifo.Enqueue(&Job{
+		Ctx: context.Background(),
+		Work: func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		},
+	})
+	<-started
+	job := &Job{Ctx: context.Background(), Work: func(context.Context) error { return nil }}
+	if !fifo.Enqueue(job) || !fifo.EnqueueReserve(job) || !fifo.EnqueueIsolation(job) {
+		t.Fatal("configured queue lanes rejected available capacity")
+	}
+	if fifo.QueueLength() != 3 || fifo.Enqueue(job) {
+		close(release)
+		t.Fatalf("queue length = %d, expected a strict bound of 3", fifo.QueueLength())
+	}
+	close(release)
+}

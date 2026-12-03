@@ -1,0 +1,17 @@
+{
+  "run_id": "pilot-e3-S2-5rps",
+  "profile": "e3",
+  "scenario_id": "S2",
+  "seed": 1002,
+  "rate": 5,
+  "duration_seconds": 3,
+  "workers": 1,
+  "queue_size": 64,
+  "source_identity_pool_per_group": 20,
+  "identity_tokens_issued_for_all_profiles": true,
+  "gateway_head": "5e8ca9f838ab3bef11219a0671dbd4dbfc9ddf08",
+  "working_tree_dirty": true,
+  "config_hash": "03f0f33a53e4a503b16dd6d0d8aacfd61dbdba4dc05bebf4746832e3b9f24515",
+  "gateway_ledger": "pilot-e3-S2-5rps-ledger.jsonl",
+  "traffic_log": "pilot-e3-S2-5rps-traffic.jsonl"
+}

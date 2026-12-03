@@ -34,7 +34,8 @@ Source identity uses `X-Source-ID`; source group uses `X-Source-Group`.
 
 - Maximum JSON body: 64 KiB
 - Supported methods: `check_info`, `report_location`, `request_rescue`, `update_request`
-- Default cost: 1 ms
+- Default cost: method-specific fallback from [`docs/methodology.md`](methodology.md) D5;
+  an explicit scenario `cost_ms` takes precedence
 - Default deadline: 10,000 ms
 - Maximum deadline: 60,000 ms
 - Maximum cost: 10,000 ms

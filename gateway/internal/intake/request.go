@@ -43,7 +43,7 @@ func Decode(r *http.Request, maxBodyBytes int64) (Request, error) {
 		return req, fmt.Errorf("cost_ms must be 0-10000")
 	}
 	if req.CostMillis == 0 {
-		req.CostMillis = 1
+		req.CostMillis = defaultCostMillis(req.Method)
 	}
 	if req.DeadlineMS == 0 {
 		req.DeadlineMS = 10000
@@ -52,4 +52,17 @@ func Decode(r *http.Request, maxBodyBytes int64) (Request, error) {
 		return req, fmt.Errorf("deadline_ms must be 1-60000")
 	}
 	return req, nil
+}
+
+func defaultCostMillis(method string) int {
+	switch method {
+	case "check_info":
+		return 20
+	case "report_location", "request_rescue":
+		return 50
+	case "update_request":
+		return 30
+	default:
+		return 1
+	}
 }
